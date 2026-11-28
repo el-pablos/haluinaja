@@ -1,8 +1,7 @@
 {
-  "cleanUrls": true,
   "rewrites": [
     { "source": "/photos/:path*", "destination": "https://photos.tokohalu.id/:path*" },
-    { "source": "/((?!api|assets|data|photos|icons|favicon|og-image|sw|robots|manifest).*)", "destination": "/index.html" }
+    { "source": "/((?!assets/|data/|photos/|icons/|favicon|og-image|sw.js|robots.txt|manifest.json).*)", "destination": "/index.html" }
   ],
   "headers": [
     {
