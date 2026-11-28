@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="taro">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+  <meta name="theme-color" content="#57309a" />
+  <meta name="application-name" content="HaluinAja" />
+  <meta name="apple-mobile-web-app-title" content="HaluinAja" />
+  <meta name="description" content="Toko buat halu. Checkout sepuasnya. Barangnya gak dikirim, uangmu tetap utuh." />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="HaluinAja" />
+  <meta property="og:title" content="HaluinAja" />
+  <meta property="og:description" content="Toko buat halu. Checkout sepuasnya. Barangnya gak dikirim, uangmu tetap utuh." />
+  <meta property="og:locale" content="id_ID" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="HaluinAja" />
+  <meta name="twitter:description" content="Toko buat halu. Checkout sepuasnya. Barangnya gak dikirim, uangmu tetap utuh." />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://haluinaja.app/#organization","name":"HaluinAja","url":"https://haluinaja.app/","description":"Toko buat halu. Checkout sepuasnya. Barangnya gak dikirim, uangmu tetap utuh."},{"@type":"WebSite","@id":"https://haluinaja.app/#website","name":"HaluinAja","url":"https://haluinaja.app/","inLanguage":"id","publisher":{"@id":"https://haluinaja.app/#organization"}}]}
+  </script>
+  <title>HaluinAja · Belanja halu, dompet aman</title>
+  <script>
+  // Prevent flash of wrong theme
+  try {
+    const a = JSON.parse(localStorage.getItem('haluinaja:appearance:v1'));
+    const d = document.documentElement.dataset;
+    if (a && /^[a-z-]+$/.test(a.theme)) d.theme = a.theme;
+    if (a && a.mode === 'dark') d.mode = 'dark';
+    if (localStorage.getItem('haluinaja:v1') !== null) d.savedState = '';
+  } catch {}
+  </script>
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
