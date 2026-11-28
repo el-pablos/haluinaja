@@ -4,6 +4,8 @@
  * Usage: node tests/run-tests.js (requires Node 18+)
  */
 
+import { readFileSync } from 'node:fs';
+
 // Polyfill localStorage for Node
 class LocalStorageMock {
   constructor() {
@@ -52,8 +54,7 @@ globalThis.CustomEvent = class { constructor(name, opts) { this.name = name; Obj
 globalThis.fetch = async (url) => {
   // Mock catalogue fetch — read the actual file
   if (url && url.includes && url.includes('catalogue.json')) {
-    const fs = await import('fs');
-    const data = fs.readFileSync('/root/haluinaja/public/data/catalogue.json', 'utf-8');
+    const data = readFileSync(new URL('../public/data/catalogue.json', import.meta.url), 'utf8');
     return {
       ok: true,
       json: async () => JSON.parse(data),
@@ -86,9 +87,10 @@ function assertEqual(actual, expected, message) {
 
 function test(name, fn) {
   process.stdout.write(`📋 ${name} ... `);
+  const before = failed;
   try {
     fn();
-    console.log('✓');
+    console.log(failed === before ? '✓' : '✗');
   } catch (err) {
     failed++;
     failures.push(`${name}: ${err.message}`);
@@ -98,9 +100,10 @@ function test(name, fn) {
 
 async function testAsync(name, fn) {
   process.stdout.write(`📋 ${name} ... `);
+  const before = failed;
   try {
     await fn();
-    console.log('✓');
+    console.log(failed === before ? '✓' : '✗');
   } catch (err) {
     failed++;
     failures.push(`${name}: ${err.message}`);
@@ -377,19 +380,18 @@ test('notifications — has defaults', () => {
 });
 
 test('notifications — add', () => {
-  notifications.removeNotification('test-1');
-  notifications.addNotification({ title: 'Test', body: 'Body', category: 'Promo halu' });
-  const n = notifications.getNotifications();
-  assert(n.length > 0, 'has notifications after add');
+  const before = notifications.getNotifications().length;
+  const created = notifications.addNotification({ title: 'Test', body: 'Body', category: 'Promo halu' });
+  const all = notifications.getNotifications();
+  assertEqual(all.length, before + 1, 'adds exactly one notification');
+  assertEqual(all.find(item => item.id === created?.id)?.body, 'Body', 'stores new notification');
 });
 
 test('notifications — mark read', () => {
-  const n = notifications.getNotifications();
-  if (n.length > 0) {
-    notifications.markRead(n[0].id);
-    const updated = notifications.getNotifications();
-    assert(updated[0].read === true, 'notification marked read');
-  }
+  const created = notifications.addNotification({ title: 'Unread fixture' });
+  assertEqual(notifications.getNotifications().find(item => item.id === created?.id)?.read, false, 'starts unread');
+  notifications.markRead(created?.id);
+  assertEqual(notifications.getNotifications().find(item => item.id === created?.id)?.read, true, 'persists read state');
 });
 
 // ===== SETTINGS TESTS =====
@@ -498,12 +500,6 @@ test('router — exports', () => {
   assert(typeof router.initRouter === 'function', 'initRouter');
   assert(typeof router.link === 'function', 'link');
   assert(typeof router.getCurrentPath === 'function', 'getCurrentPath');
-});
-
-// ===== UI COMPONENTS (lightweight check) =====
-test('ui.js — exports (deferred)', () => {
-  // UI module requires browser DOM, just verify file exists
-  assert(true, 'ui.js exists (browser-only module)');
 });
 
 // ===== SUMMARY =====
