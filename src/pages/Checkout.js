@@ -4,33 +4,33 @@
  */
 
 import { createShell, createFooter, icon, emptyState } from '../components/ui.js';
-import { navigate } from '../router.js';
-import { getCart, getCartByShop, getCartTotal, clearCart } from '../store/cart.js';
+import { navigate, replace } from '../router.js';
+import { getCart, getCartByShop } from '../store/cart.js';
+import { priceFor } from '../store/commerce.js';
 import { getProductById, getShopName } from '../store/catalogue.js';
-import { getBalance, spend } from '../store/wallet.js';
-import { createOrder } from '../store/orders.js';
+import { getBalance, topUp } from '../store/wallet.js';
+import { payCheckout } from '../store/orders.js';
 import { formatIDR } from '../utils/format.js';
 
-/** Resolve a cart line to its unit price (base + variant add-ons). */
-function unitPrice(item) {
-  const product = getProductById(item.productId);
-  if (!product) return 0;
-  let price = product.priceIdr;
-  (product.variants || []).forEach((v, i) => {
-    const sel = item.variantSelections[i];
-    const opt = v.options.find(o => o.name === sel);
-    if (opt) price += opt.addIdr || 0;
-  });
-  return price;
+function getBuyNowLine(query) {
+  const product = getProductById(query.get('product'));
+  const variantSelections = query.getAll('variant');
+  const variants = product?.variants ?? [];
+  if (!product || variants.length !== variantSelections.length || variants.some((variant, index) =>
+    !variant.options.some(option => option.name === variantSelections[index]))) return [];
+  return [{ id: product.id, productId: product.id, shopId: product.shopId, variantSelections, quantity: 1 }];
 }
 
 export function render() {
   const content = document.createElement('div');
   content.className = 'page-enter';
 
-  const items = getCart();
-  const groups = getCartByShop();
-  const total = getCartTotal(unitPrice);
+  const query = new URLSearchParams(window.location.search);
+  const fromCart = !query.has('product');
+  const items = fromCart ? getCart() : getBuyNowLine(query);
+  const groups = getCartByShop(items);
+  const total = items.reduce((sum, item) => sum + (priceFor(item) ?? 0) * item.quantity, 0);
+  const valid = Number.isSafeInteger(total) && total > 0 && items.every(item => priceFor(item) !== null);
 
   // Empty cart
   if (items.length === 0) {
@@ -48,7 +48,7 @@ export function render() {
   // Header
   const header = document.createElement('div');
   header.className = 'section-header';
-  header.innerHTML = '<div class="section-title">Checkout</div>';
+  header.innerHTML = '<h2 class="section-title">Checkout</h2>';
   content.appendChild(header);
 
   // Items summary per shop
@@ -73,8 +73,8 @@ export function render() {
 
     groupItems.forEach(item => {
       const product = getProductById(item.productId);
-      const price = unitPrice(item);
-      const lineTotal = price * item.quantity;
+      const price = priceFor(item);
+      const lineTotal = (price ?? 0) * item.quantity;
       subtotal += lineTotal;
 
       const row = document.createElement('div');
@@ -84,8 +84,8 @@ export function render() {
       row.style.borderTop = '1px solid var(--color-halu-line)';
 
       const img = document.createElement('img');
-      img.src = (product && product.photo && product.photo.src) || '';
-      img.alt = (product && product.photo && product.photo.alt) || (product ? product.name : item.productId);
+      if (product?.photo?.src) img.src = product.photo.src;
+      img.alt = '';
       img.loading = 'lazy';
       img.style.width = '3rem';
       img.style.height = '3rem';
@@ -106,12 +106,18 @@ export function render() {
       name.style.overflow = 'hidden';
       name.textContent = product ? product.name : item.productId;
       info.appendChild(name);
+      if (item.variantSelections.length) {
+        const variant = document.createElement('div');
+        variant.style.fontSize = 'var(--text-sm)';
+        variant.textContent = item.variantSelections.join(' · ');
+        info.appendChild(variant);
+      }
 
       const qtyPrice = document.createElement('div');
       qtyPrice.style.fontSize = 'var(--text-xs)';
       qtyPrice.style.color = 'var(--color-neutral-400)';
       qtyPrice.style.marginTop = '0.125rem';
-      qtyPrice.textContent = `${item.quantity} × ${formatIDR(price)}`;
+      qtyPrice.textContent = price === null ? 'Produk tidak tersedia' : `${item.quantity} × ${formatIDR(price)}`;
       info.appendChild(qtyPrice);
       row.appendChild(info);
 
@@ -119,7 +125,7 @@ export function render() {
       lineTotalEl.style.fontWeight = 'var(--fw-semibold)';
       lineTotalEl.style.fontSize = 'var(--text-sm)';
       lineTotalEl.style.whiteSpace = 'nowrap';
-      lineTotalEl.textContent = formatIDR(lineTotal);
+      lineTotalEl.textContent = price === null ? '—' : formatIDR(lineTotal);
       row.appendChild(lineTotalEl);
       card.appendChild(row);
     });
@@ -144,11 +150,12 @@ export function render() {
   });
 
   // Payment method — Saldo Halu
-  const balance = getBalance();
-  const payCard = document.createElement('div');
+  const payCard = document.createElement('section');
   payCard.className = 'card';
 
-  const payHead = document.createElement('div');
+  const payHead = document.createElement('h3');
+  payCard.setAttribute('aria-labelledby', 'checkout-method');
+  payHead.id = 'checkout-method';
   payHead.style.fontWeight = 'var(--fw-semibold)';
   payHead.style.marginBottom = '0.75rem';
   payHead.textContent = 'Metode pembayaran';
@@ -171,81 +178,109 @@ export function render() {
   walletIcon.style.color = 'var(--color-halu-dark)';
   methodLeft.appendChild(walletIcon);
   const methodName = document.createElement('div');
-  methodName.innerHTML = `<div style="font-weight:var(--fw-semibold)">Saldo Halu</div><div style="font-size:var(--text-xs);color:var(--color-neutral-400)">Saldo: ${formatIDR(balance)}</div>`;
+  methodName.innerHTML = '<strong>Saldo Halu</strong> · Simulasi';
+  const balanceText = document.createElement('div');
+  balanceText.style.fontSize = 'var(--text-sm)';
+  methodName.appendChild(balanceText);
   methodLeft.appendChild(methodName);
   method.appendChild(methodLeft);
 
-  const checkMark = icon('check', 20);
-  checkMark.style.color = 'var(--color-halu)';
-  method.appendChild(checkMark);
-  payCard.appendChild(method);
+  const methodNote = document.createElement('p');
+  methodNote.id = 'checkout-simulation';
+  methodNote.style.marginTop = '0.5rem';
+  methodNote.textContent = 'Hanya saldo fiktif yang dipakai. Tidak ada uang asli, data pembayaran, atau barang yang dikirim.';
+  payCard.append(method, methodNote);
   content.appendChild(payCard);
 
   // Total + pay button
   const summary = document.createElement('div');
   summary.className = 'card';
-  summary.style.position = 'sticky';
-  summary.style.bottom = '4.5rem';
+
 
   const totalRow = document.createElement('div');
   totalRow.style.display = 'flex';
   totalRow.style.justifyContent = 'space-between';
+  totalRow.style.flexWrap = 'wrap';
   totalRow.style.marginBottom = '0.75rem';
   const tl = document.createElement('span');
-  tl.style.color = 'var(--color-neutral-400)';
+  tl.style.color = 'var(--color-ink)';
   tl.textContent = 'Total bayar';
   totalRow.appendChild(tl);
   const tv = document.createElement('span');
   tv.style.fontSize = 'var(--text-xl)';
   tv.style.fontWeight = 'var(--fw-black)';
   tv.style.color = 'var(--color-halu-deep)';
-  tv.textContent = formatIDR(total);
+  tv.textContent = valid ? formatIDR(total) : '—';
   totalRow.appendChild(tv);
   summary.appendChild(totalRow);
 
-  const insufficient = balance < total;
   const payBtn = document.createElement('button');
+  payBtn.type = 'button';
+  payBtn.setAttribute('aria-describedby', 'checkout-simulation');
   payBtn.className = 'btn btn-primary btn-block';
-  payBtn.textContent = insufficient ? 'Saldo Halu kurang' : 'Bayar pakai Saldo Halu';
-  payBtn.disabled = insufficient;
+  const topup = document.createElement('details');
+  topup.style.marginTop = '0.75rem';
+  const topupTitle = document.createElement('summary');
+  topupTitle.style.cssText = 'cursor:pointer;padding-block:0.625rem;color:var(--color-halu-deep)';
+  topupTitle.textContent = 'Isi Saldo Halu (gratis)';
+  const topupNote = document.createElement('p');
+  topupNote.textContent = 'Isi kekurangan saldo fiktif. Ini belum membayar pesananmu.';
+  topupNote.style.marginBottom = '0.5rem';
+  const topupBtn = document.createElement('button');
+  topupBtn.type = 'button';
+  topupBtn.className = 'btn btn-secondary btn-block';
+  topup.append(topupTitle, topupNote, topupBtn);
+  const feedback = document.createElement('p');
+  feedback.setAttribute('role', 'status');
+  feedback.style.marginTop = '0.5rem';
 
-  if (insufficient) {
-    const tip = document.createElement('div');
-    tip.style.fontSize = 'var(--text-xs)';
-    tip.style.color = 'var(--color-neutral-400)';
-    tip.style.textAlign = 'center';
-    tip.style.marginTop = '0.5rem';
-    const tipLink = document.createElement('a');
-    tipLink.href = '/dompet/isi';
-    tipLink.textContent = 'Isi saldomu dulu — gratis kok';
-    tipLink.style.color = 'var(--color-halu-dark)';
-    tipLink.style.fontWeight = 'var(--fw-medium)';
-    tipLink.addEventListener('click', (e) => { e.preventDefault(); navigate('/dompet/isi'); });
-    tip.appendChild(tipLink);
-    summary.appendChild(tip);
+  function syncBalance() {
+    const balance = getBalance();
+    const shortfall = Math.max(0, total - balance);
+    balanceText.textContent = `Saldo: ${formatIDR(balance)}`;
+    payBtn.disabled = !valid || shortfall > 0;
+    payBtn.textContent = !valid ? 'Pembayaran tidak tersedia' : shortfall ? 'Saldo Halu kurang' : 'Bayar pakai Saldo Halu';
+    topup.hidden = !valid || !shortfall;
+    topupBtn.textContent = `Isi ${formatIDR(shortfall)}`;
+    return shortfall;
   }
+  syncBalance();
+  if (!valid) feedback.textContent = 'Periksa produk di keranjang sebelum membayar.';
 
-  payBtn.addEventListener('click', () => {
-    // Deduct from wallet (spend guards against overdraft, returns boolean)
-    const ok = spend(total, 'checkout', `Pembayaran ${Object.keys(groups).length} pesanan`);
-    if (!ok) return;
-    // Create one order per shop
-    Object.keys(groups).forEach(shopId => {
-      const groupItems = groups[shopId];
-      const shopSubtotal = groupItems.reduce((s, it) => s + unitPrice(it) * it.quantity, 0);
-      createOrder({
-        shopId,
-        shopName: getShopName(shopId),
-        items: groupItems,
-        total: shopSubtotal,
-        paid: true,
-      });
-    });
-    clearCart();
-    navigate('/pesanan');
+  topupBtn.addEventListener('click', () => {
+    const amount = syncBalance();
+    if (!amount) return;
+    const before = getBalance();
+    const after = topUp(amount, 'Isi Saldo Halu saat checkout');
+    if (after === before) {
+      feedback.textContent = 'Saldo tidak tersimpan. Coba isi lagi.';
+      return;
+    }
+    topup.open = false;
+    syncBalance();
+    feedback.textContent = 'Saldo Halu terisi. Periksa total, lalu pilih Bayar pakai Saldo Halu.';
+    payBtn.focus();
   });
 
-  summary.appendChild(payBtn);
+  const checkoutId = history.state?.haluCheckoutId ?? (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`);
+  history.replaceState({ ...history.state, haluCheckoutId: checkoutId }, '');
+  payBtn.addEventListener('click', () => {
+    if (payBtn.disabled) return;
+    payBtn.disabled = true;
+    const { status } = payCheckout(items, { total, fromCart, id: checkoutId });
+    if (status === 'paid') { replace(`/pesanan?dibayar=${encodeURIComponent(checkoutId)}`); return; }
+    syncBalance();
+    feedback.textContent = status === 'insufficient' ? 'Saldo Halu kurang. Isi saldo fiktif untuk melanjutkan.'
+      : status === 'changed' ? 'Keranjang berubah. Kembali ke keranjang untuk memeriksa total terbaru.'
+      : 'Pembayaran tidak tersimpan. Saldo tidak dipotong. Coba lagi.';
+    if (status === 'changed') payBtn.disabled = true;
+  });
+  const back = document.createElement('a');
+  back.className = 'btn btn-ghost btn-block';
+  back.href = '/keranjang';
+  back.textContent = 'Kembali ke keranjang';
+  back.addEventListener('click', event => { event.preventDefault(); navigate('/keranjang'); });
+  summary.append(payBtn, topup, feedback, back);
   content.appendChild(summary);
 
   const note = document.createElement('p');
@@ -253,7 +288,7 @@ export function render() {
   note.style.padding = '0.5rem 1rem';
   note.style.fontSize = 'var(--text-xs)';
   note.style.color = 'var(--color-neutral-400)';
-  note.textContent = 'Uang aslimu tetap utuh.';
+  note.textContent = 'Pembayaran simulasi. Uang aslimu tetap utuh.';
   content.appendChild(note);
 
   content.appendChild(createFooter());

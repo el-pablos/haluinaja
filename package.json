@@ -8,7 +8,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node tests/run-tests.js",
-    "test:unit": "node tests/run-tests.js"
+    "test:unit": "node tests/run-tests.js",
+    "test:e2e": "node --test tests/e2e-regression.mjs",
+    "test:layout": "python3 -B tests/layout/halu-shell-chromium.py"
   },
   "dependencies": {
     "nanostores": "^0.10.3"

@@ -22,6 +22,8 @@
  */
 
 /** localStorage key. */
+import { readCommercePart, writeCommercePart } from './commerce.js';
+
 const KEY = 'haluinaja:wallet:v1';
 
 /** Empty seed state. */
@@ -52,21 +54,18 @@ export const TOPUP_AMOUNTS = [
  * Read & parse persisted wallet state with defensive defaults.
  * @returns {{balance:number, transactions:Array}}
  */
-function readState() {
+export function readWalletState(strict = false, commerce) {
   try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      const balance = Number.isFinite(Number(parsed?.balance)) ? Math.trunc(parsed.balance) : 0;
-      const txs = Array.isArray(parsed?.transactions)
-        ? parsed.transactions.filter(isValidTx).map(normalizeTx)
-        : [];
-      return { balance, transactions: txs };
-    }
-  } catch {
-    /* fall through */
+    const wallet = readCommercePart('wallet', KEY, commerce);
+    if (wallet === null) return clone(EMPTY_STATE);
+    const balance = Number(wallet.balance);
+    if (!Number.isSafeInteger(balance) || balance < 0 || !Array.isArray(wallet.transactions) ||
+        (strict && wallet.transactions.some(tx => !isValidTx(tx)))) throw new Error('Invalid wallet storage');
+    return { ...wallet, balance, transactions: wallet.transactions.filter(isValidTx).map(normalizeTx) };
+  } catch (error) {
+    if (strict) throw error;
+    return clone(EMPTY_STATE);
   }
-  return clone(EMPTY_STATE);
 }
 
 /**
@@ -74,14 +73,13 @@ function readState() {
  * @param {{balance:number, transactions:Array}} state
  */
 function writeState(state) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(state));
-    window.dispatchEvent(
-      new CustomEvent('haluinaja:wallet:change', { detail: { balance: state.balance } }),
-    );
-  } catch {
-    /* storage unavailable */
-  }
+  try { writeCommercePart('wallet', KEY, state); } catch { return false; }
+  notifyWallet(state.balance);
+  return true;
+}
+
+export function notifyWallet(balance) {
+  window.dispatchEvent(new CustomEvent('haluinaja:wallet:change', { detail: { balance } }));
 }
 
 /** Clone helper. */
@@ -104,6 +102,7 @@ function isValidTx(tx) {
 function normalizeTx(tx) {
   const amount = Math.trunc(Number(tx.amount));
   return {
+    ...tx,
     id: tx.id,
     type: tx.type,
     amount: Number.isFinite(amount) ? amount : 0,
@@ -128,7 +127,7 @@ function makeTxId() {
  * @returns {number}
  */
 export function getBalance() {
-  return readState().balance;
+  return readWalletState().balance;
 }
 
 /**
@@ -140,8 +139,10 @@ export function getBalance() {
  */
 export function topUp(amount, description) {
   const amt = Math.trunc(Number(amount));
-  if (!Number.isFinite(amt) || amt <= 0) return getBalance();
-  const state = readState();
+  if (!Number.isSafeInteger(amt) || amt <= 0) return getBalance();
+  let state;
+  try { state = readWalletState(true); } catch { return getBalance(); }
+  if (!Number.isSafeInteger(state.balance + amt)) return state.balance;
   state.balance += amt;
   state.transactions.push({
     id: makeTxId(),
@@ -152,8 +153,7 @@ export function topUp(amount, description) {
     orderId: null,
     createdAt: Date.now(),
   });
-  writeState(state);
-  return state.balance;
+  return writeState(state) ? state.balance : state.balance - amt;
 }
 
 /** Alias preserving the prior module's camelCase. */
@@ -171,9 +171,14 @@ export const topup = topUp;
  */
 export function spend(amount, orderId, description) {
   const amt = Math.trunc(Number(amount));
-  if (!Number.isFinite(amt) || amt <= 0) return false;
-  const state = readState();
-  if (state.balance < amt) return false;
+  let state;
+  try { state = readWalletState(true); } catch { return false; }
+  return addDebit(state, amt, orderId, description) && writeState(state);
+}
+
+/** Stage a debit without writing or emitting an event. */
+export function addDebit(state, amt, orderId, description) {
+  if (!Number.isSafeInteger(amt) || amt <= 0 || state.balance < amt) return false;
   state.balance -= amt;
   state.transactions.push({
     id: makeTxId(),
@@ -184,7 +189,6 @@ export function spend(amount, orderId, description) {
     orderId: typeof orderId === 'string' ? orderId : null,
     createdAt: Date.now(),
   });
-  writeState(state);
   return true;
 }
 
@@ -198,8 +202,10 @@ export function spend(amount, orderId, description) {
  */
 export function refund(amount, orderId, description) {
   const amt = Math.trunc(Number(amount));
-  if (!Number.isFinite(amt) || amt <= 0) return getBalance();
-  const state = readState();
+  if (!Number.isSafeInteger(amt) || amt <= 0) return getBalance();
+  let state;
+  try { state = readWalletState(true); } catch { return getBalance(); }
+  if (!Number.isSafeInteger(state.balance + amt)) return state.balance;
   state.balance += amt;
   state.transactions.push({
     id: makeTxId(),
@@ -210,8 +216,7 @@ export function refund(amount, orderId, description) {
     orderId: typeof orderId === 'string' ? orderId : null,
     createdAt: Date.now(),
   });
-  writeState(state);
-  return state.balance;
+  return writeState(state) ? state.balance : state.balance - amt;
 }
 
 /**
@@ -219,7 +224,7 @@ export function refund(amount, orderId, description) {
  * @returns {Object[]}
  */
 export function getTransactions() {
-  return readState().transactions.slice().sort((a, b) => b.createdAt - a.createdAt);
+  return readWalletState().transactions.slice().sort((a, b) => b.createdAt - a.createdAt);
 }
 
 /**
@@ -228,18 +233,13 @@ export function getTransactions() {
  * @returns {number}
  */
 export function getTotalSaved() {
-  const txs = readState().transactions;
+  const txs = readWalletState().transactions;
   return txs.filter(t => t.type === 'spend').reduce((sum, t) => sum + t.amount, 0);
 }
 
 /** Wipe wallet data (used by "Hapus data belanja"). */
 export function resetWallet() {
-  try {
-    localStorage.removeItem(KEY);
-    window.dispatchEvent(new CustomEvent('haluinaja:wallet:change', { detail: { balance: 0 } }));
-  } catch {
-    /* storage unavailable */
-  }
+  writeState(clone(EMPTY_STATE));
 }
 
 export default {

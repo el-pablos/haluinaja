@@ -5,11 +5,10 @@
 
 import { createShell, createFooter, icon, icons, emptyState } from '../components/ui.js';
 import { navigate } from '../router.js';
-import { getProductById, getShopInfo } from '../store/catalogue.js';
+import { getProductById } from '../store/catalogue.js';
 import { addToCart, getCartCount } from '../store/cart.js';
 import { toggleFavorite, isFavorite } from '../store/favorites.js';
-import { getBalance, spend, topUp } from '../store/wallet.js';
-import { createOrder } from '../store/orders.js';
+import { unitPrice } from '../store/commerce.js';
 import { formatIDR } from '../utils/format.js';
 
 const SHOP_NAMES = {
@@ -88,33 +87,16 @@ export function render(params) {
   photoWrap.appendChild(photo);
   content.appendChild(photoWrap);
 
-  // Price range
+  const variantSelections = (product.variants || []).map(v => v.options[0]?.name ?? '');
   const priceSection = document.createElement('div');
   priceSection.style.padding = '0.75rem 1rem';
 
-  let minPrice = product.priceIdr;
-  let maxPrice = product.priceIdr;
-
-  if (product.variants && product.variants.length > 0) {
-    let additions = [0];
-    product.variants.forEach(v => {
-      const newAdditions = [];
-      v.options.forEach(o => {
-        additions.forEach(a => newAdditions.push(a + o.addIdr));
-      });
-      additions = newAdditions;
-    });
-    minPrice = product.priceIdr + Math.min(...additions);
-    maxPrice = product.priceIdr + Math.max(...additions);
-  }
-
-  const priceRange = document.createElement('div');
-  if (minPrice !== maxPrice) {
-    priceRange.innerHTML = `<span style="font-size:var(--text-sm);color:var(--color-neutral-400);text-decoration:line-through"></span> <span style="font-size:var(--text-xl);font-weight:700;color:var(--color-halu-deep)">${formatIDR(minPrice)} hingga ${formatIDR(maxPrice)}</span>`;
-  } else {
-    priceRange.innerHTML = `<span style="font-size:var(--text-xl);font-weight:700;color:var(--color-halu-deep)">${formatIDR(product.priceIdr)}</span>`;
-  }
-  priceSection.appendChild(priceRange);
+  const price = document.createElement('div');
+  price.style.cssText = 'font-size:var(--text-xl);font-weight:700;color:var(--color-halu-deep)';
+  price.setAttribute('aria-live', 'polite');
+  const updatePrice = () => { price.textContent = formatIDR(unitPrice(product, variantSelections)); };
+  updatePrice();
+  priceSection.appendChild(price);
 
   // Product name
   const name = document.createElement('h1');
@@ -218,7 +200,6 @@ export function render(params) {
   content.appendChild(warranty);
 
   // Variants
-  const variantSelections = {};
   if (product.variants && product.variants.length > 0) {
     const variantsWrap = document.createElement('div');
     variantsWrap.style.padding = '0.75rem 1rem';
@@ -243,10 +224,13 @@ export function render(params) {
       label.style.fontSize = 'var(--text-xs)';
       label.style.color = 'var(--color-neutral-400)';
       label.style.marginBottom = '0.25rem';
-      label.textContent = `${v.options.length} ${v.label.toLowerCase()}`;
+      label.id = `product-variant-${vi}`;
+      label.textContent = v.label;
       variantsWrap.appendChild(label);
 
       const optionsWrap = document.createElement('div');
+      optionsWrap.setAttribute('role', 'group');
+      optionsWrap.setAttribute('aria-labelledby', label.id);
       optionsWrap.style.display = 'flex';
       optionsWrap.style.flexWrap = 'wrap';
       optionsWrap.style.gap = '0.375rem';
@@ -254,7 +238,10 @@ export function render(params) {
 
       v.options.forEach((opt, oi) => {
         const chip = document.createElement('button');
+        chip.type = 'button';
         chip.style.padding = '0.375rem 0.75rem';
+        chip.style.minHeight = '2.75rem';
+        chip.setAttribute('aria-pressed', String(oi === 0));
         chip.style.borderRadius = 'var(--radius-lg)';
         chip.style.border = '1px solid var(--color-halu-line)';
         chip.style.fontSize = 'var(--text-xs)';
@@ -266,6 +253,7 @@ export function render(params) {
         chip.addEventListener('click', () => {
           // Deselect siblings
           optionsWrap.querySelectorAll('button').forEach(b => {
+            b.setAttribute('aria-pressed', 'false');
             b.style.background = 'var(--color-surface)';
             b.style.color = 'var(--color-ink)';
             b.style.borderColor = 'var(--color-halu-line)';
@@ -273,7 +261,9 @@ export function render(params) {
           chip.style.background = 'var(--color-halu-soft)';
           chip.style.color = 'var(--color-halu-deep)';
           chip.style.borderColor = 'var(--color-halu)';
-          variantSelections[vi] = oi;
+          chip.setAttribute('aria-pressed', 'true');
+          variantSelections[vi] = opt.name;
+          updatePrice();
         });
 
         // Auto-select first option
@@ -281,7 +271,6 @@ export function render(params) {
           chip.style.background = 'var(--color-halu-soft)';
           chip.style.color = 'var(--color-halu-deep)';
           chip.style.borderColor = 'var(--color-halu)';
-          variantSelections[vi] = 0;
         }
 
         optionsWrap.appendChild(chip);
@@ -371,25 +360,14 @@ export function render(params) {
   // Footer
   content.appendChild(createFooter());
 
-  // Action bar (fixed bottom, above nav)
   const actionBar = document.createElement('div');
-  actionBar.style.position = 'fixed';
-  actionBar.style.bottom = '4rem';
-  actionBar.style.left = '50%';
-  actionBar.style.transform = 'translateX(-50%)';
-  actionBar.style.width = 'var(--container-app)';
-  actionBar.style.maxWidth = '100%';
-  actionBar.style.background = 'var(--color-surface)';
-  actionBar.style.borderTop = '1px solid var(--color-halu-line)';
-  actionBar.style.padding = '0.5rem 1rem';
-  actionBar.style.display = 'flex';
-  actionBar.style.gap = '0.5rem';
-  actionBar.style.zIndex = '99';
+  actionBar.className = 'purchase-actions';
 
   // Chat button
   const chatBtn = document.createElement('button');
   chatBtn.style.flex = '0 0 auto';
-  chatBtn.style.width = '3rem';
+  chatBtn.style.width = '2.75rem';
+  chatBtn.setAttribute('aria-label', 'Chat toko');
   chatBtn.style.height = '2.75rem';
   chatBtn.style.borderRadius = 'var(--radius-lg)';
   chatBtn.style.background = 'var(--color-halu-soft)';
@@ -403,7 +381,9 @@ export function render(params) {
   // Favorite button
   const favBtn = document.createElement('button');
   favBtn.style.flex = '0 0 auto';
-  favBtn.style.width = '3rem';
+  favBtn.style.width = '2.75rem';
+  favBtn.setAttribute('aria-label', 'Favorit');
+  favBtn.setAttribute('aria-pressed', String(isFavorite(product.id)));
   favBtn.style.height = '2.75rem';
   favBtn.style.borderRadius = 'var(--radius-lg)';
   favBtn.style.background = 'var(--color-halu-soft)';
@@ -415,6 +395,7 @@ export function render(params) {
   favBtn.addEventListener('click', () => {
     toggleFavorite(product.id);
     const isFav = isFavorite(product.id);
+    favBtn.setAttribute('aria-pressed', String(isFav));
     favBtn.style.color = isFav ? 'var(--color-rose-500)' : 'var(--color-halu-deep)';
     favBtn.style.animation = isFav ? 'pop 0.3s var(--ease-out)' : '';
   });
@@ -423,38 +404,38 @@ export function render(params) {
   // Add to cart
   const cartBtn = document.createElement('button');
   cartBtn.className = 'btn btn-secondary';
-  cartBtn.style.flex = '1';
   cartBtn.textContent = 'Masukkan keranjang';
+  const feedback = document.createElement('p');
+  feedback.setAttribute('role', 'status');
+  feedback.hidden = true;
+  feedback.style.cssText = 'grid-column:1/-1;margin:0;font-size:var(--text-sm)';
+  let feedbackTimer;
   cartBtn.addEventListener('click', () => {
-    addToCart(product.id, variantSelections, 1, product.shopId);
-    cartBtn.textContent = ' Ditambahkan!';
-    setTimeout(() => { cartBtn.textContent = 'Masukkan keranjang'; }, 1500);
+    clearTimeout(feedbackTimer);
+    feedback.hidden = false;
+    try {
+      const before = getCartCount();
+      addToCart(product.id, variantSelections, 1, product.shopId);
+      feedback.textContent = getCartCount() > before ? 'Ditambahkan ke keranjang.' : 'Jumlah di keranjang sudah maksimal.';
+    } catch { feedback.textContent = 'Keranjang tidak tersimpan. Coba lagi.'; }
+    feedbackTimer = setTimeout(() => { feedback.hidden = true; }, 2500);
   });
   actionBar.appendChild(cartBtn);
 
   // Buy now
   const buyBtn = document.createElement('button');
   buyBtn.className = 'btn btn-primary';
-  buyBtn.style.flex = '1';
   buyBtn.textContent = 'Beli sekarang';
   buyBtn.addEventListener('click', () => {
-    addToCart(product.id, variantSelections, 1, product.shopId);
-    navigate('/checkout');
+    const query = new URLSearchParams({ product: product.id });
+    variantSelections.forEach(selection => query.append('variant', selection));
+    navigate(`/checkout?${query}`);
   });
   actionBar.appendChild(buyBtn);
+  actionBar.appendChild(feedback);
+  const shell = createShell(content, 'home', actionBar);
 
-  content.appendChild(actionBar);
-
-  // Spacer for action bar
-  const spacer = document.createElement('div');
-  spacer.style.height = '4rem';
-  content.appendChild(spacer);
-
-  const shell = createShell(content, 'home');
-
-  const cleanup = () => {
-    // Clean up any timers/observers
-  };
+  const cleanup = () => clearTimeout(feedbackTimer);
 
   return { element: shell, cleanup };
 }

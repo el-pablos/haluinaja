@@ -341,36 +341,53 @@ test('orders — create', () => {
     paid: true,
   });
   assert(order !== null && order !== undefined, 'order created');
-  assert(order.id !== undefined, 'has id');
+  assert(typeof order.id === 'string' && order.id.length > 0, 'has id');
   assertEqual(orders.getOrders().length, 1, '1 order');
+  assertEqual(order.status, 'packed', 'a paid order starts as Dikemas, never Belum dibayar');
+  assertEqual(typeof order.paidAt, 'number', 'a paid order records when it was paid');
 });
 
-test('orders — advance status', () => {
+test('orders — paid order advances through fulfilment', () => {
   orders.resetOrders();
   const o = orders.createOrder({ items: [], total: 0, paid: true });
-  // Orders start as 'unpaid', advance: unpaid→packed→shipped→arrived
-  assertEqual(orders.getOrders()[0].status, 'unpaid', 'starts as unpaid');
+  assertEqual(orders.getOrder(o.id).status, 'packed', 'starts as packed');
   orders.advanceStatus(o.id);
-  assertEqual(orders.getOrders()[0].status, 'packed', 'advanced to packed');
+  assertEqual(orders.getOrder(o.id).status, 'shipped', 'advanced to shipped');
   orders.advanceStatus(o.id);
-  assertEqual(orders.getOrders()[0].status, 'shipped', 'advanced to shipped');
+  assertEqual(orders.getOrder(o.id).status, 'arrived', 'advanced to arrived');
   orders.advanceStatus(o.id);
-  assertEqual(orders.getOrders()[0].status, 'arrived', 'advanced to arrived');
+  assertEqual(orders.getOrder(o.id).status, 'arrived', 'stays arrived once delivered');
+});
+
+test('orders — unpaid order never enters fulfilment', () => {
+  orders.resetOrders();
+  const o = orders.createOrder({ items: [], total: 0 });
+  assertEqual(o.paid, false, 'created unpaid');
+  assertEqual(orders.getOrder(o.id).status, 'unpaid', 'starts as unpaid');
+  orders.advanceStatus(o.id);
+  assertEqual(orders.getOrder(o.id).status, 'unpaid', 'cannot advance without payment');
 });
 
 test('orders — cancel', () => {
   orders.resetOrders();
   const o = orders.createOrder({ items: [], total: 0, paid: true });
   orders.cancelOrder(o.id);
-  assertEqual(orders.getOrders()[0].status, 'cancelled', 'cancelled');
+  assertEqual(orders.getOrder(o.id).status, 'cancelled', 'cancelled');
+  orders.advanceStatus(o.id);
+  assertEqual(orders.getOrder(o.id).status, 'cancelled', 'a cancelled order stays cancelled');
 });
 
 test('orders — filter by status', () => {
   orders.resetOrders();
+  const first = orders.createOrder({ items: [], total: 0, paid: true });
   orders.createOrder({ items: [], total: 0, paid: true });
-  orders.createOrder({ items: [], total: 0, paid: true });
-  assertEqual(orders.getOrdersByStatus('unpaid').length, 2, '2 unpaid');
+  orders.createOrder({ items: [], total: 0 });
+  assertEqual(orders.getOrdersByStatus('packed').length, 2, '2 packed');
+  assertEqual(orders.getOrdersByStatus('unpaid').length, 1, '1 unpaid');
   assertEqual(orders.getOrdersByStatus('shipped').length, 0, '0 shipped');
+  orders.advanceStatus(first.id);
+  assertEqual(orders.getOrdersByStatus('packed').length, 1, '1 packed after one advanced');
+  assertEqual(orders.getOrdersByStatus('shipped').length, 1, '1 shipped after advance');
 });
 
 // ===== NOTIFICATIONS TESTS =====

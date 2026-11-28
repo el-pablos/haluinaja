@@ -25,7 +25,13 @@
  */
 
 /** localStorage key. */
+import { readCommercePart, writeCommercePart, writeCommerce, priceFor } from './commerce.js';
+import { CART_CHANGE, getCartByShop, readCartState } from './cart.js';
+import { addDebit, notifyWallet, readWalletState } from './wallet.js';
+import { getShopName } from './catalogue.js';
+
 const KEY = 'haluinaja:orders:v1';
+const ORDERS_CHANGE = 'haluinaja:orders:change';
 
 /**
  * Ordered list of order statuses in the fulfilment pipeline.
@@ -52,23 +58,20 @@ const EMPTY_STATE = { orders: [] };
  * Read & parse persisted orders, newest first.
  * @returns {{orders:Array}}
  */
-function readState() {
+function readState(strict = false, commerce) {
   try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      const orders = Array.isArray(parsed?.orders)
-        ? parsed.orders.filter(isValidOrder).map(normalizeOrder)
-        : Array.isArray(parsed) // tolerate legacy bare-array shape
-          ? parsed.filter(isValidOrder).map(normalizeOrder)
-          : [];
-      orders.sort((a, b) => b.createdAt - a.createdAt);
-      return { orders };
+    const stored = readCommercePart('orderBook', KEY, commerce);
+    if (stored === null) return clone(EMPTY_STATE);
+    const state = Array.isArray(stored) ? { orders: stored } : stored;
+    if (!Array.isArray(state.orders) || (strict && state.orders.some(order => !isValidOrder(order)))) {
+      throw new Error('Invalid order storage');
     }
-  } catch {
-    /* fall through */
+    return { ...state, orders: state.orders.filter(isValidOrder).map(normalizeOrder)
+      .sort((a, b) => b.createdAt - a.createdAt) };
+  } catch (error) {
+    if (strict) throw error;
+    return clone(EMPTY_STATE);
   }
-  return clone(EMPTY_STATE);
 }
 
 /**
@@ -77,14 +80,10 @@ function readState() {
  */
 function writeState(state) {
   try {
-    const persisted = {
-      orders: state.orders.slice().sort((a, b) => a.createdAt - b.createdAt),
-    };
-    localStorage.setItem(KEY, JSON.stringify(persisted));
-    window.dispatchEvent(new CustomEvent('haluinaja:orders:change'));
-  } catch {
-    /* storage unavailable */
-  }
+    writeCommercePart('orderBook', KEY, state);
+  } catch { return false; }
+  window.dispatchEvent(new CustomEvent(ORDERS_CHANGE));
+  return true;
 }
 
 /** Clone helper. */
@@ -106,8 +105,18 @@ function isValidOrder(order) {
 /** Coerce a raw order into a well-formed object. */
 function normalizeOrder(order) {
   const now = Date.now();
-  const status = ORDER_STATUSES.includes(order.status) ? order.status : 'unpaid';
+  let status = ORDER_STATUSES.includes(order.status) ? order.status : 'unpaid';
+  if (order.paid === true && status !== 'cancelled') {
+    if (status === 'unpaid') status = 'packed';
+    // Old payments lack an explicit progression timestamp; repair the label only.
+    if (Number.isFinite(order.paidAt)) {
+      const elapsed = now - order.paidAt;
+      const simulated = elapsed >= 60_000 ? 'arrived' : elapsed >= 20_000 ? 'shipped' : 'packed';
+      if (STATUS_INDEX[simulated] > STATUS_INDEX[status]) status = simulated;
+    }
+  }
   return {
+    ...order,
     id: order.id,
     items: order.items,
     total: Number.isFinite(Number(order.total)) ? Math.trunc(order.total) : 0,
@@ -116,7 +125,7 @@ function normalizeOrder(order) {
     status,
     createdAt: Number.isFinite(Number(order.createdAt)) ? Number(order.createdAt) : now,
     updatedAt: Number.isFinite(Number(order.updatedAt)) ? Number(order.updatedAt) : now,
-    paid: !!order.paid,
+    paid: order.paid === true,
   };
 }
 
@@ -142,25 +151,73 @@ function makeOrderId() {
  * @param {boolean} [details.paid]  - Whether the wallet was charged.
  * @returns {Object} The created order.
  */
-export function createOrder({ items, total, shopId = null, shopName = null, paid = false } = {}) {
+function makeOrder({ items, total, shopId = null, shopName = null, paid = false } = {}) {
   const safeItems = Array.isArray(items) ? items : [];
   const safeTotal = Number.isFinite(Number(total)) ? Math.trunc(total) : 0;
   const now = Date.now();
-  const order = {
+  return {
     id: makeOrderId(),
     items: safeItems,
     total: safeTotal,
     shopId: typeof shopId === 'string' ? shopId : null,
     shopName: typeof shopName === 'string' ? shopName : null,
-    status: 'unpaid',
+    status: paid ? 'packed' : 'unpaid',
+    ...(paid ? { paidAt: now } : {}),
     createdAt: now,
     updatedAt: now,
     paid: !!paid,
   };
-  const state = readState();
-  state.orders.push(order);
-  writeState(state);
-  return order;
+}
+
+export function createOrder(details) {
+  const order = makeOrder(details);
+  const state = readState(true);
+  state.orders.unshift(order);
+  return writeState(state) ? order : null;
+}
+
+/** Create a single durable checkout snapshot: cart, debit, and orders. */
+export function payCheckout(items, { total, id = makeOrderId(), fromCart = true } = {}) {
+  let wallet;
+  try {
+    const commerce = readCartState(true);
+    wallet = readWalletState(true, commerce);
+    if (wallet.transactions.some(tx => tx.type === 'spend' && tx.orderId === id)) return { status: 'paid' };
+    const quantities = new Map();
+    const priced = items.map(item => {
+      const priceIdr = priceFor(item);
+      const current = fromCart && commerce.items.find(line => line.id === item.id);
+      if (!priceIdr || !Number.isSafeInteger(item.quantity) || item.quantity < 1 || quantities.has(item.id) ||
+          (fromCart && (!current || current.quantity < item.quantity || current.productId !== item.productId ||
+            current.shopId !== item.shopId || current.addedAt !== item.addedAt ||
+            JSON.stringify(current.variantSelections) !== JSON.stringify(item.variantSelections)))) {
+        return null;
+      }
+      quantities.set(item.id, item.quantity);
+      return { ...item, priceIdr };
+    });
+    if (!Number.isSafeInteger(total) || total <= 0 || priced.includes(null) ||
+        priced.reduce((sum, line) => sum + line.priceIdr * line.quantity, 0) !== total) return { status: 'changed' };
+    const groups = Object.entries(getCartByShop(priced));
+    if (!addDebit(wallet, total, id, `Pembayaran simulasi · ${groups.length} pesanan`)) return { status: 'insufficient' };
+    const orderBook = readState(true, commerce);
+    const paidOrders = groups.map(([shopId, lines]) => ({
+      ...makeOrder({ shopId, shopName: getShopName(shopId), paid: true, items: lines,
+        total: lines.reduce((sum, line) => sum + line.priceIdr * line.quantity, 0) }),
+      checkoutId: id,
+    }));
+    const remaining = fromCart ? commerce.items.map(line => ({
+      ...line, quantity: line.quantity - (quantities.get(line.id) ?? 0),
+    })).filter(line => line.quantity > 0) : commerce.items;
+    // ponytail: localStorage provides one-key atomic writes, not cross-tab isolation.
+    writeCommerce({ ...commerce, items: remaining, wallet, orderBook: {
+      ...orderBook, orders: [...paidOrders, ...orderBook.orders],
+    } });
+  } catch { return { status: 'storage' }; }
+  if (fromCart) window.dispatchEvent(new CustomEvent(CART_CHANGE));
+  notifyWallet(wallet.balance);
+  window.dispatchEvent(new CustomEvent(ORDERS_CHANGE));
+  return { status: 'paid' };
 }
 
 /**
@@ -212,16 +269,16 @@ export function getStatusTabs() {
  */
 export function advanceStatus(id) {
   if (typeof id !== 'string') return null;
-  const state = readState();
+  const state = readState(true);
   const order = state.orders.find((o) => o.id === id);
   if (!order) return null;
+  if (!order.paid) return order; // an unpaid order cannot enter fulfilment
   const currentIdx = STATUS_INDEX[order.status];
   if (currentIdx === undefined) return null; // cancelled or unknown
   if (currentIdx >= STATUS_INDEX.arrived) return order; // already arrived
   order.status = ORDER_STATUSES[currentIdx + 1];
   order.updatedAt = Date.now();
-  writeState(state);
-  return order;
+  return writeState(state) ? order : null;
 }
 
 /**
@@ -232,15 +289,14 @@ export function advanceStatus(id) {
  */
 export function cancelOrder(id) {
   if (typeof id !== 'string') return null;
-  const state = readState();
+  const state = readState(true);
   const order = state.orders.find((o) => o.id === id);
   if (!order) return null;
   if (order.status === 'arrived') return null;
   if (order.status === 'cancelled') return order; // idempotent
   order.status = 'cancelled';
   order.updatedAt = Date.now();
-  writeState(state);
-  return order;
+  return writeState(state) ? order : null;
 }
 
 /** Wipe all orders. */

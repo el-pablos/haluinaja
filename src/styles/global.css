@@ -14,7 +14,11 @@
 
   /* Container */
   --container-xs: 20rem;
-  --container-app: min(48rem, 100vw - 2 * max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)));
+  --container-app: 48rem;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-side: max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  --nav-height: calc(1px + 3.5625rem + var(--safe-bottom));
 
   /* Text sizes */
   --text-xs: 0.75rem;
@@ -350,7 +354,7 @@ html {
   color: var(--color-ink);
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
-  scroll-padding-top: calc(4rem + 1rem);
+  scroll-padding-block: calc(6rem + var(--safe-top)) var(--nav-height);
 }
 
 body {
@@ -358,7 +362,6 @@ body {
   color: var(--color-ink);
   min-height: 100vh;
   min-height: 100dvh;
-  overflow-x: hidden;
   font-family: var(--font-sans);
   font-size: var(--text-base);
   line-height: 1.5;
@@ -371,33 +374,41 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
 input { font: inherit; }
 img { display: block; max-width: 100%; }
 
-/* --- Layout Container --- */
-.app-container {
-  width: var(--container-app);
-  max-width: 100%;
-  margin: 0 auto;
-  min-height: 100vh;
-  min-height: 100dvh;
-  background: var(--color-surface);
-  box-shadow: var(--shadow-column);
-  position: relative;
+/* Hero banner gets wider (shorter) as the column grows, like the reference. */
+@media (width >= 48rem) {
+  :root { --banner-ratio: 3.2; }
 }
 
 @media (width >= 80rem) {
-  :root { --container-app: 64rem; }
+  :root { --banner-ratio: 4; --container-app: 64rem; }
 }
 
 /* --- App Shell --- */
 .app-shell {
   display: flex;
   flex-direction: column;
+  inline-size: min(var(--container-app), 100% - 2 * var(--safe-side));
+  margin-inline: auto;
   min-height: 100vh;
   min-height: 100dvh;
 }
 
 .app-main {
   flex: 1;
-  padding-top: env(safe-area-inset-top, 0px);
+  min-inline-size: 0;
+}
+
+.shell-top {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+}
+
+/* The in-flow dock reserves its own height, including wrapped buttons and the safe area. */
+.shell-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 30;
 }
 
 .skip-link {
@@ -411,7 +422,7 @@ img { display: block; max-width: 100%; }
   font-size: var(--text-sm);
   border-radius: var(--radius-md);
 }
-.skip-link:focus { left: 0.5rem; top: 0.5rem; }
+.skip-link:focus { left: 0.5rem; top: calc(0.5rem + var(--safe-top)); }
 
 /* --- Honesty Banner --- */
 .honesty-banner {
@@ -426,9 +437,6 @@ img { display: block; max-width: 100%; }
 
 /* --- Header --- */
 .app-header {
-  position: sticky;
-  top: 0;
-  z-index: 100;
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-halu-line);
   padding: 0.5rem 1rem;
@@ -495,29 +503,24 @@ img { display: block; max-width: 100%; }
 
 /* --- Bottom Navigation --- */
 .bottom-nav {
-  position: fixed;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  width: var(--container-app);
-  max-width: 100%;
   background: var(--color-surface);
   border-top: 1px solid var(--color-halu-line);
   display: flex;
   justify-content: space-around;
   align-items: center;
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-  z-index: 100;
+  padding-bottom: var(--safe-bottom);
 }
 
 .bottom-nav-item {
   flex: 1;
+  min-inline-size: 0;
+  min-block-size: 2.75rem;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 0.125rem;
   padding: 0.5rem 0.25rem;
-  color: var(--color-neutral-400);
+  color: var(--color-neutral-500);
   font-size: 0.625rem;
   font-weight: var(--fw-medium);
   text-align: center;
@@ -525,6 +528,41 @@ img { display: block; max-width: 100%; }
 }
 .bottom-nav-item.active { color: var(--color-halu-deep); }
 .bottom-nav-item svg { width: 1.5rem; height: 1.5rem; }
+
+.purchase-actions {
+  display: grid;
+  grid-template-columns: repeat(2, 2.75rem) repeat(2, minmax(0, 1fr));
+  gap: clamp(0.25rem, 1.25vw, 0.5rem);
+  padding: 0.5rem clamp(0.5rem, 3vw, 1rem);
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-halu-line);
+}
+
+.purchase-actions .btn {
+  min-inline-size: 0;
+  padding: 0.375rem;
+  line-height: 1.2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.purchase-actions > [role="status"] { grid-column: 1 / -1; }
+
+@media (width <= 23rem) {
+  .purchase-actions { grid-template-columns: repeat(2, 2.75rem) minmax(0, 1.15fr) minmax(0, 1fr); }
+}
+
+.cart-price-row {
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+}
+
+.checkout-summary {
+  position: sticky;
+  /* Reserve one extra label line when a nav item wraps on a narrow screen. */
+  bottom: calc(var(--nav-height) + 1rem);
+  z-index: 5;
+}
 
 /* --- Product Grid --- */
 .product-grid {
@@ -903,44 +941,36 @@ img { display: block; max-width: 100%; }
 
 /* ===== 1:1 MATCH STYLES ===== */
 
-/* Honesty banner — sticky, info icon, purple */
+/* Honesty banner and header stick together via .shell-top. */
 .honesty-banner {
   background: var(--color-honesty-banner);
   color: #fff;
   text-align: center;
   font-size: 11px;
   line-height: 14px;
-  padding: 0.375rem 1rem;
+  padding: calc(0.375rem + var(--safe-top)) 1rem 0.375rem;
   font-weight: var(--fw-medium);
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 0.375rem;
-  position: sticky;
-  top: 0;
-  z-index: 40;
-  min-height: 28px;
-  max-height: 32px;
-  overflow: hidden;
+  min-height: calc(28px + var(--safe-top));
 }
 .honesty-banner svg { flex-shrink: 0; opacity: 0.9; }
 
 /* Header — gradient halu-dark → halu, white icons */
 .app-header {
-  position: sticky;
-  top: 0;
-  z-index: 30;
   background: linear-gradient(to bottom, var(--color-halu-dark), var(--color-halu));
   padding: 0 0.75rem;
   display: flex;
   align-items: center;
   gap: 0.5rem;
   min-height: 3.5rem;
-  height: 3.5rem;
 }
 .app-header .header-search {
   flex: 1;
-  height: 2.25rem;
+  min-inline-size: 0;
+  min-height: 2.75rem;
   background: var(--color-surface);
   border-radius: var(--radius-sm);
   display: flex;
@@ -955,8 +985,8 @@ img { display: block; max-width: 100%; }
 .app-header .header-icon-btn {
   position: relative;
   flex-shrink: 0;
-  width: 2rem;
-  height: 2rem;
+  width: 2.75rem;
+  height: 2.75rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1002,6 +1032,9 @@ img { display: block; max-width: 100%; }
   scroll-snap-align: center;
   aspect-ratio: var(--banner-ratio);
   position: relative;
+  /* Own stacking context: keeps the z-index:-1 gradient above the page
+     background, otherwise white text sits on near-white and cannot be read. */
+  isolation: isolate;
   overflow: hidden;
   border-radius: var(--radius-md);
   display: flex;

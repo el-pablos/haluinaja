@@ -3,9 +3,49 @@
  */
 
 import { link, navigate } from '../router.js';
-import { getCartCount } from '../store/cart.js';
+import { getCartCount, CART_CHANGE } from '../store/cart.js';
 import { getBalance } from '../store/wallet.js';
 import { formatIDR, formatCompact } from '../utils/format.js';
+
+/**
+ * Show the live item count on a header cart link.
+ * Zero items hides the badge instead of showing an empty "0".
+ */
+function renderCartBadge(cartLink, count) {
+  let badge = cartLink.querySelector('.badge');
+  if (!badge) {
+    badge = document.createElement('span');
+    badge.className = 'badge';
+    cartLink.appendChild(badge);
+  }
+  if (count > 0) {
+    badge.textContent = count > 99 ? '99+' : String(count);
+    badge.style.display = '';
+    cartLink.setAttribute('aria-description', `${count} barang`);
+  } else {
+    badge.textContent = '';
+    badge.style.display = 'none';
+    cartLink.removeAttribute('aria-description');
+  }
+}
+
+/**
+ * Keep the badge in sync while a page stays mounted (cart quantity changes
+ * do not re-render the shell). One window listener is enough: it resolves the
+ * badge that is currently in the document, so old shells are never touched.
+ */
+let cartBadgeSyncInstalled = false;
+function installCartBadgeSync() {
+  if (cartBadgeSyncInstalled) return;
+  if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+  cartBadgeSyncInstalled = true;
+  window.addEventListener(CART_CHANGE, () => {
+    const cartLink = typeof document !== 'undefined'
+      ? document.querySelector('.header-icon-btn[data-cart-link]')
+      : null;
+    if (cartLink) renderCartBadge(cartLink, getCartCount());
+  });
+}
 
 /**
  * SVG icon set
@@ -82,22 +122,26 @@ export const categoryIcons = {
  * Create app shell — 1:1 match: sticky purple honesty banner (info icon + text),
  * gradient header (halu-dark→halu) with search bar + cart + chat icon, bottom nav
  */
-export function createShell(contentElement, activeNav = 'home') {
+export function createShell(contentElement, activeNav = 'home', purchaseActions = null) {
   const shell = document.createElement('div');
   shell.className = 'app-shell';
+
+  const top = document.createElement('div');
+  top.className = 'shell-top';
+  shell.appendChild(top);
 
   // Skip link
   const skip = document.createElement('a');
   skip.className = 'skip-link';
   skip.href = '#main';
   skip.textContent = 'Langsung ke konten';
-  shell.appendChild(skip);
+  top.appendChild(skip);
 
   // Honesty banner — sticky, purple bg, info icon + text (matches original)
   const banner = document.createElement('div');
   banner.className = 'honesty-banner';
   banner.innerHTML = icons.info + '<span>Cuma buat halu. Barangnya gak dikirim, uangmu tetap utuh.</span>';
-  shell.appendChild(banner);
+  top.appendChild(banner);
 
   // Header — gradient halu-dark→halu, search bar + cart + chat (matches original)
   const header = document.createElement('header');
@@ -116,36 +160,33 @@ export function createShell(contentElement, activeNav = 'home') {
   searchLink.appendChild(searchText);
   header.appendChild(searchLink);
 
-  // Cart icon (white, with badge)
+  // Cart icon (white, with live badge)
   const cartLink = document.createElement('a');
   cartLink.href = '/keranjang';
   cartLink.className = 'header-icon-btn';
+  cartLink.setAttribute('data-cart-link', '');
+  cartLink.setAttribute('aria-label', 'Keranjang');
   cartLink.innerHTML = icons.cart;
-  const cartBadge = document.createElement('span');
-  cartBadge.className = 'badge';
-  const count = getCartCount();
-  if (count > 0) {
-    cartBadge.textContent = count > 99 ? '99+' : String(count);
-  } else {
-    cartBadge.style.display = 'none';
-  }
-  cartLink.appendChild(cartBadge);
+  renderCartBadge(cartLink, getCartCount());
+  installCartBadgeSync();
   cartLink.addEventListener('click', (e) => { e.preventDefault(); navigate('/keranjang'); });
   header.appendChild(cartLink);
 
   // Chat icon (white, border outline like original)
   const chatBtn = document.createElement('button');
+  chatBtn.type = 'button';
   chatBtn.className = 'header-icon-btn header-chat-btn';
   chatBtn.setAttribute('aria-label', 'Chat');
   chatBtn.innerHTML = icons.chat;
   header.appendChild(chatBtn);
 
-  shell.appendChild(header);
+  top.appendChild(header);
 
   // Main content
   const main = document.createElement('main');
   main.id = 'main';
   main.className = 'app-main';
+  main.tabIndex = -1;
 
   // Hidden H1 for accessibility (matches original sr-only h1)
   const h1 = document.createElement('h1');
@@ -183,12 +224,11 @@ export function createShell(contentElement, activeNav = 'home') {
     nav.appendChild(navItem);
   });
 
-  shell.appendChild(nav);
-
-  // Bottom padding for fixed nav
-  const spacer = document.createElement('div');
-  spacer.style.height = '4rem';
-  shell.appendChild(spacer);
+  const dock = document.createElement('div');
+  dock.className = 'shell-dock';
+  if (purchaseActions) dock.appendChild(purchaseActions);
+  dock.appendChild(nav);
+  shell.appendChild(dock);
 
   return shell;
 }
@@ -200,7 +240,7 @@ export function createFooter() {
   const footer = document.createElement('footer');
   footer.style.padding = '1rem';
   footer.style.fontSize = 'var(--text-xs)';
-  footer.style.color = 'var(--color-neutral-400)';
+  footer.style.color = 'var(--color-neutral-500)';
   footer.style.textAlign = 'center';
 
   const links = document.createElement('div');
