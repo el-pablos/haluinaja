@@ -60,8 +60,27 @@ export function icon(name, size = 20) {
   return span;
 }
 
+/** Category icons for the category grid */
+export const categoryIcons = {
+  'Gratis Ongkir Halu': icons.truck,
+  'Dompet Halu': icons.wallet,
+  'Flash Sale': icons.zap,
+  'Koin Sabar': '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/></svg>',
+  'Gadget': '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><rect width="14" height="20" x="5" y="2" rx="2"/></svg>',
+  'Elektronik': '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/></svg>',
+  'Barang mewah': '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z"/></svg>',
+  'Jam tangan': '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="6"/></svg>',
+  'Fashion': '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 3 16 2a4 4 0 0 1-8 0L4 3 3 8l3 1v12h12V9l3-1z"/></svg>',
+  'Perawatan diri': '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3c-1 2-1 4 0 6 1 2 1 4 0 6-1 2-1 4 0 6"/></svg>',
+  'Rumah impian': '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  'Otomotif': '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/><path d="M5 17H3v-4l2-5h14l2 5v4h-2"/></svg>',
+  'Hobi dan koleksi': '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M2 12a10 10 0 1 0 20 0"/></svg>',
+  'Liburan': '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2"/></svg>',
+};
+
 /**
- * Create app shell layout (honesty banner + header + main + bottom nav)
+ * Create app shell — 1:1 match: sticky purple honesty banner (info icon + text),
+ * gradient header (halu-dark→halu) with search bar + cart + chat icon, bottom nav
  */
 export function createShell(contentElement, activeNav = 'home') {
   const shell = document.createElement('div');
@@ -74,64 +93,70 @@ export function createShell(contentElement, activeNav = 'home') {
   skip.textContent = 'Langsung ke konten';
   shell.appendChild(skip);
 
-  // Honesty banner
+  // Honesty banner — sticky, purple bg, info icon + text (matches original)
   const banner = document.createElement('div');
   banner.className = 'honesty-banner';
-  banner.textContent = 'Cuma buat halu. Barangnya gak dikirim, uangmu tetap utuh.';
+  banner.innerHTML = icons.info + '<span>Cuma buat halu. Barangnya gak dikirim, uangmu tetap utuh.</span>';
   shell.appendChild(banner);
 
-  // Header
+  // Header — gradient halu-dark→halu, search bar + cart + chat (matches original)
   const header = document.createElement('header');
   header.className = 'app-header';
 
-  const logo = link('/', '', 'logo');
-  logo.innerHTML = '🐴 HaluinAja';
+  // Search bar (white bg, rounded, links to /cari)
+  const searchLink = document.createElement('a');
+  searchLink.href = '/cari';
+  searchLink.className = 'header-search';
+  searchLink.addEventListener('click', (e) => { e.preventDefault(); navigate('/cari'); });
+  const searchIconSpan = document.createElement('span');
+  searchIconSpan.innerHTML = icons.search;
+  searchLink.appendChild(searchIconSpan);
+  const searchText = document.createElement('span');
+  searchText.textContent = 'Cari di HaluinAja';
+  searchLink.appendChild(searchText);
+  header.appendChild(searchLink);
 
-  const searchBar = document.createElement('div');
-  searchBar.className = 'search-bar';
-  searchBar.innerHTML = `${icons.search}<span style="color:var(--color-neutral-400)">Cari barang halu...</span>`;
-  searchBar.addEventListener('click', () => navigate('/cari'));
-
-  const walletBtn = document.createElement('button');
-  walletBtn.className = 'icon-btn';
-  walletBtn.appendChild(icon('wallet', 22));
-  walletBtn.addEventListener('click', () => navigate('/dompet'));
-
-  const favBtn = document.createElement('button');
-  favBtn.className = 'icon-btn';
-  favBtn.appendChild(icon('heart', 22));
-  favBtn.addEventListener('click', () => navigate('/favorit'));
-
-  const cartBtn = document.createElement('button');
-  cartBtn.className = 'icon-btn';
-  cartBtn.appendChild(icon('cart', 22));
+  // Cart icon (white, with badge)
+  const cartLink = document.createElement('a');
+  cartLink.href = '/keranjang';
+  cartLink.className = 'header-icon-btn';
+  cartLink.innerHTML = icons.cart;
   const cartBadge = document.createElement('span');
   cartBadge.className = 'badge';
-  cartBadge.textContent = '0';
   const count = getCartCount();
   if (count > 0) {
     cartBadge.textContent = count > 99 ? '99+' : String(count);
   } else {
     cartBadge.style.display = 'none';
   }
-  cartBtn.appendChild(cartBadge);
-  cartBtn.addEventListener('click', () => navigate('/keranjang'));
+  cartLink.appendChild(cartBadge);
+  cartLink.addEventListener('click', (e) => { e.preventDefault(); navigate('/keranjang'); });
+  header.appendChild(cartLink);
 
-  header.appendChild(logo);
-  header.appendChild(searchBar);
-  header.appendChild(walletBtn);
-  header.appendChild(favBtn);
-  header.appendChild(cartBtn);
+  // Chat icon (white, border outline like original)
+  const chatBtn = document.createElement('button');
+  chatBtn.className = 'header-icon-btn header-chat-btn';
+  chatBtn.setAttribute('aria-label', 'Chat');
+  chatBtn.innerHTML = icons.chat;
+  header.appendChild(chatBtn);
+
   shell.appendChild(header);
 
   // Main content
   const main = document.createElement('main');
   main.id = 'main';
   main.className = 'app-main';
+
+  // Hidden H1 for accessibility (matches original sr-only h1)
+  const h1 = document.createElement('h1');
+  h1.className = 'sr-only';
+  h1.textContent = 'HaluinAja, toko online buat halu';
+  main.appendChild(h1);
+
   main.appendChild(contentElement);
   shell.appendChild(main);
 
-  // Bottom navigation
+  // Bottom navigation — 4 items matching original
   const nav = document.createElement('nav');
   nav.className = 'bottom-nav';
 
@@ -143,19 +168,24 @@ export function createShell(contentElement, activeNav = 'home') {
   ];
 
   navItems.forEach(item => {
-    const navItem = document.createElement('button');
+    const navItem = document.createElement(item.id === 'home' ? 'a' : 'button');
     navItem.className = 'bottom-nav-item' + (activeNav === item.id ? ' active' : '');
-    navItem.appendChild(icon(item.icon, 24));
+    if (item.id === 'home') {
+      navItem.href = '/';
+      navItem.addEventListener('click', (e) => { e.preventDefault(); navigate(item.path); });
+    } else {
+      navItem.addEventListener('click', () => navigate(item.path));
+    }
+    navItem.innerHTML = icons[item.icon];
     const label = document.createElement('span');
     label.textContent = item.label;
     navItem.appendChild(label);
-    navItem.addEventListener('click', () => navigate(item.path));
     nav.appendChild(navItem);
   });
 
   shell.appendChild(nav);
 
-  // Add bottom padding for fixed nav
+  // Bottom padding for fixed nav
   const spacer = document.createElement('div');
   spacer.style.height = '4rem';
   shell.appendChild(spacer);
@@ -205,24 +235,33 @@ export function createFooter() {
   return footer;
 }
 
-/**
- * Product card component
- */
+/** Product card — matches original recommendation feed card */
 export function productCard(product) {
-  const card = document.createElement('div');
-  card.className = 'product-card animate-fade-in';
+  const card = document.createElement('a');
+  card.href = `/p/${product.id}`;
+  card.className = 'product-card';
+  card.addEventListener('click', (e) => { e.preventDefault(); navigate(`/p/${product.id}`); });
+
+  const imgWrap = document.createElement('div');
+  imgWrap.className = 'product-img-wrap';
 
   const img = document.createElement('img');
-  img.className = 'product-img';
   img.loading = 'lazy';
   img.src = product.photo.src;
   if (product.photo.srcSet) img.srcset = product.photo.srcSet;
   img.sizes = '(max-width: 40rem) 50vw, (max-width: 64rem) 25vw, 20vw';
   img.alt = product.photo.alt || product.name;
-  card.appendChild(img);
+  imgWrap.appendChild(img);
+  card.appendChild(imgWrap);
 
   const info = document.createElement('div');
   info.className = 'product-info';
+
+  // Free shipping badge (matches original)
+  const shipBadge = document.createElement('div');
+  shipBadge.className = 'ship-badge';
+  shipBadge.innerHTML = icons.truck + ' Gratis Ongkir Halu';
+  info.appendChild(shipBadge);
 
   const name = document.createElement('div');
   name.className = 'product-name';
@@ -236,28 +275,10 @@ export function productCard(product) {
 
   const meta = document.createElement('div');
   meta.className = 'product-meta';
-
-  const rating = document.createElement('span');
-  rating.className = 'product-rating';
-  const starIcon = document.createElement('span');
-  starIcon.className = 'star';
-  starIcon.innerHTML = icons.star;
-  starIcon.style.fontSize = '0.625rem';
-  rating.appendChild(starIcon);
-  rating.appendChild(document.createTextNode(` ${product.rating.toFixed(1)}`));
-
-  const sold = document.createElement('span');
-  sold.className = 'sold';
-  sold.textContent = ` · ${formatCompact(product.sold)} terjual`;
-
-  meta.appendChild(rating);
-  meta.appendChild(sold);
+  meta.innerHTML = `<span class="sold">${formatCompact(product.sold)} terjual</span>`;
   info.appendChild(meta);
 
   card.appendChild(info);
-
-  card.addEventListener('click', () => navigate(`/p/${product.id}`));
-
   return card;
 }
 
